@@ -1,0 +1,541 @@
+{
+  "name": "Stripe Refund",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [-704, -96],
+      "id": "workflow-trigger-id",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "base-assignment",
+              "name": "base",
+              "value": "={{ $json.location === \"location_a\" ? \"YOUR_BASE_ID_A\" : $json.location === \"location_b\" ? \"YOUR_BASE_ID_B\" : \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "table-assignment",
+              "name": "table",
+              "value": "={{ $json.location === \"location_a\" ? \"YOUR_TABLE_ID_A\" : $json.location === \"location_b\" ? \"YOUR_TABLE_ID_B\" : \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "stripe-table-assignment",
+              "name": "stripe_table",
+              "value": "={{ $json.location === \"location_a\" ? \"YOUR_STRIPE_TABLE_A\" : $json.location === \"location_b\" ? \"YOUR_STRIPE_TABLE_B\" : \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "transactions-table-assignment",
+              "name": "transactions_table",
+              "value": "={{ $json.location === \"location_a\" ? \"YOUR_TRANSACTIONS_TABLE_A\" : $json.location === \"location_b\" ? \"YOUR_TRANSACTIONS_TABLE_B\" : \"\" }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-496, -96],
+      "id": "set-base-id-node",
+      "name": "Set Base ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format refund amount from price string\nconst price = $input.first().json.fields?.Price || $input.first().json.Price;\nconst amount = parseFloat(price.replace(/[^0-9.]/g, ''));\nconst amountInCents = Math.round(amount * 100);\n\nreturn [{\n  json: {\n    ...$input.first().json,\n    refund_amount_cents: amountInCents,\n    refund_amount_display: amount.toFixed(2)\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-288, -96],
+      "id": "format-refund-amount",
+      "name": "Format Refund Amount"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "refund-id-exists",
+              "leftValue": "={{ $('When Executed by Another Workflow').item.json['Refund ID'] ?? $('When Executed by Another Workflow').item.json.fields?.['Refund ID'] }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "refund-id-not-empty",
+              "leftValue": "={{ $('When Executed by Another Workflow').item.json['Refund ID'] ?? $('When Executed by Another Workflow').item.json.fields?.['Refund ID'] }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [-64, -96],
+      "id": "already-refunded-check",
+      "name": "Already refunded"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.base }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.table }}",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('When Executed by Another Workflow').item.json.id }}",
+            "Log": "=Refund ID already exists. Remove refund ID to process another refund ({{$now.format('MM/dd/yy h:mma')}}); {{ $('When Executed by Another Workflow').item.json.fields.Log }}"
+          },
+          "matchingColumns": ["id"]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [144, -200],
+      "id": "update-already-refunded",
+      "name": "Update Error",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "YOUR_AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "stripe-link-exists",
+              "leftValue": "={{ $('When Executed by Another Workflow').item.json.fields?.['Stripe Link'] ?? $('When Executed by Another Workflow').item.json['Stripe Link'] }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [144, 0],
+      "id": "check-stripe-record",
+      "name": "Check for Stripe Record"
+    },
+    {
+      "parameters": {
+        "base": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.base }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.stripe_table }}",
+          "mode": "id"
+        },
+        "id": "={{ $('When Executed by Another Workflow').item.json.fields?.['Stripe Link'] ?? $('When Executed by Another Workflow').item.json['Stripe Link'] }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [464, -96],
+      "id": "get-stripe-record",
+      "name": "Get Stripe Record",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "YOUR_AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://api.stripe.com/v1/charges",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "stripeApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "={{ $json.fields?.['Invoice Number'] }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [464, 100],
+      "id": "search-stripe-invoice",
+      "name": "Search by Invoice Number",
+      "credentials": {
+        "stripeApi": {
+          "id": "YOUR_STRIPE_CREDENTIAL_ID",
+          "name": "Stripe account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "charge-id-assignment",
+              "name": "charge_id",
+              "value": "={{ $json.fields?.['Charge ID'] ?? $('Search by Invoice Number').item.json.data[0]?.id }}",
+              "type": "string"
+            },
+            {
+              "id": "refund-amount-assignment",
+              "name": "refund_amount",
+              "value": "={{ $('Format Refund Amount').item.json.refund_amount_cents }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [672, -96],
+      "id": "edit-fields-stripe",
+      "name": "Edit Fields1"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.stripe.com/v1/refunds",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "stripeApi",
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "keyValuePairs",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "charge",
+              "value": "={{ $json.charge_id }}"
+            },
+            {
+              "name": "amount",
+              "value": "={{ $json.refund_amount }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, -96],
+      "id": "process-stripe-refund",
+      "name": "Process Stripe Refund",
+      "credentials": {
+        "stripeApi": {
+          "id": "YOUR_STRIPE_CREDENTIAL_ID",
+          "name": "Stripe account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "refund-success-check",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1088, -96],
+      "id": "refund-success-check",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "base": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.base }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.table }}",
+          "mode": "id"
+        },
+        "id": "={{ $('When Executed by Another Workflow').item.json.id }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [1296, -200],
+      "id": "get-return-record-success",
+      "name": "Get Return Record",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "YOUR_AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.base }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.table }}",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.id }}",
+            "Refund ID": "={{ $('Process Stripe Refund').item.json.id }}",
+            "Date Refund Processed": "={{ $now.format('yyyy-MM-dd') }}",
+            "Log": "=({{ $now.toLocaleString() }}) Refund successful: ${{ ($('Process Stripe Refund').item.json.amount / 100).toFixed(2) }}; {{ $json.fields?.Log }}"
+          },
+          "matchingColumns": ["id"]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [1504, -200],
+      "id": "update-return-record-success",
+      "name": "Update Return Record",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "YOUR_AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.base }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.transactions_table }}",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.fields?.['Transaction Record ID'] }}",
+            "Status": "Returned"
+          },
+          "matchingColumns": ["id"]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [1712, -200],
+      "id": "update-transaction-returned",
+      "name": "Transaction Status to Returned",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "YOUR_AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.base }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.table }}",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('When Executed by Another Workflow').item.json.id }}",
+            "Error": "={{ $json.error?.message ?? 'Unknown error processing refund' }}",
+            "Log": "=({{ $now.toLocaleString() }}) Refund FAILED: {{ $json.error?.message }}; {{ $('When Executed by Another Workflow').item.json.fields?.Log }}"
+          },
+          "matchingColumns": ["id"]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [1296, 0],
+      "id": "update-error-failed",
+      "name": "Update Error 3",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "YOUR_AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "dataToSave": {
+          "values": [
+            {
+              "key": "record_id",
+              "value": "={{ $('When Executed by Another Workflow').item.json.id }}"
+            },
+            {
+              "key": "location",
+              "value": "={{ $('When Executed by Another Workflow').item.json.location }}"
+            },
+            {
+              "key": "refund_status",
+              "value": "={{ $('Process Stripe Refund').item.json.id ? 'success' : 'failed' }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executionData",
+      "typeVersion": 1,
+      "position": [-496, -300],
+      "id": "execution-data",
+      "name": "Execution Data"
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {"node": "Execution Data", "type": "main", "index": 0},
+          {"node": "Set Base ID", "type": "main", "index": 0}
+        ]
+      ]
+    },
+    "Set Base ID": {
+      "main": [[{"node": "Format Refund Amount", "type": "main", "index": 0}]]
+    },
+    "Format Refund Amount": {
+      "main": [[{"node": "Already refunded", "type": "main", "index": 0}]]
+    },
+    "Already refunded": {
+      "main": [
+        [{"node": "Update Error", "type": "main", "index": 0}],
+        [{"node": "Check for Stripe Record", "type": "main", "index": 0}]
+      ]
+    },
+    "Check for Stripe Record": {
+      "main": [
+        [{"node": "Get Stripe Record", "type": "main", "index": 0}],
+        [{"node": "Search by Invoice Number", "type": "main", "index": 0}]
+      ]
+    },
+    "Get Stripe Record": {
+      "main": [[{"node": "Edit Fields1", "type": "main", "index": 0}]]
+    },
+    "Search by Invoice Number": {
+      "main": [[{"node": "Edit Fields1", "type": "main", "index": 0}]]
+    },
+    "Edit Fields1": {
+      "main": [[{"node": "Process Stripe Refund", "type": "main", "index": 0}]]
+    },
+    "Process Stripe Refund": {
+      "main": [[{"node": "If", "type": "main", "index": 0}]]
+    },
+    "If": {
+      "main": [
+        [{"node": "Get Return Record", "type": "main", "index": 0}],
+        [{"node": "Update Error 3", "type": "main", "index": 0}]
+      ]
+    },
+    "Get Return Record": {
+      "main": [[{"node": "Update Return Record", "type": "main", "index": 0}]]
+    },
+    "Update Return Record": {
+      "main": [[{"node": "Transaction Status to Returned", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Los_Angeles",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [
+    {"name": "stripe"},
+    {"name": "returns"}
+  ]
+}

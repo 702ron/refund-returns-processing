@@ -1,0 +1,415 @@
+{
+  "name": "Return Void on Bid V2",
+  "nodes": [
+    {
+      "parameters": {
+        "mode": "trigger",
+        "exchange": "n8n_voidOnBid",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.rabbitmq",
+      "typeVersion": 1.1,
+      "position": [-704, 0],
+      "id": "rabbitmq-trigger-id",
+      "name": "RabbitMQ Trigger",
+      "credentials": {
+        "rabbitmq": {
+          "id": "YOUR_RABBITMQ_CREDENTIAL_ID",
+          "name": "RabbitMQ account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "base-assignment-id",
+              "name": "base",
+              "value": "={{ $json.location === \"location_a\" ? \"YOUR_BASE_ID_A\" : $json.location === \"location_b\" ? \"YOUR_BASE_ID_B\" : \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "table-assignment-id",
+              "name": "table",
+              "value": "={{ $json.location === \"location_a\" ? \"YOUR_TABLE_ID_A\" : $json.location === \"location_b\" ? \"YOUR_TABLE_ID_B\" : \"\" }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-496, 0],
+      "id": "set-base-id-node",
+      "name": "Set Base ID"
+    },
+    {
+      "parameters": {
+        "base": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.base }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.table }}",
+          "mode": "id"
+        },
+        "id": "={{ $json.recordId }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [-288, 0],
+      "id": "airtable-get-record",
+      "name": "Airtable",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "YOUR_AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.base }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.table }}",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.id }}",
+            "Voided On Bid": "=In Progress ({{ $now.format('M/d h:m:ss a') }})"
+          },
+          "matchingColumns": ["id"]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [-80, 0],
+      "id": "airtable-update-progress",
+      "name": "Update Progress",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "YOUR_AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition-already-voided",
+              "leftValue": "={{ $json[\"Voided On Bid\"] }}",
+              "rightValue": "Successful",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [128, 0],
+      "id": "already-voided-check",
+      "name": "Already Voided"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build void request payload from Airtable record\nconst record = $input.first().json;\n\nreturn [{\n  json: {\n    invoiceNumber: record['Invoice #'],\n    lotNumber: record['Lot Number'],\n    location: $('Set Base ID').item.json.location,\n    recordId: record.id\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [336, 200],
+      "id": "code-build-payload",
+      "name": "Code"
+    },
+    {
+      "parameters": {
+        "url": "YOUR_BROWSERLESS_ENDPOINT",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [544, 200],
+      "id": "browserless-request",
+      "name": "browserless",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "YOUR_HTTP_AUTH_ID",
+          "name": "Browserless Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "success-assignment",
+              "name": "success",
+              "value": "={{ $json.success === true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "messages-assignment",
+              "name": "messages",
+              "value": "={{ $json.messages }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [752, 200],
+      "id": "edit-fields-result",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.base }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.table }}",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.id }}",
+            "Voided On Bid": "=result: {{ $('Edit Fields').item.json.success === true ? \"Successful; \" : \"Failed; \"}}; Details: {{ $('browserless').item.json.messages }}",
+            "Log": "=({{ $now.toLocaleString() }}) {{ $('Edit Fields').item.json.success === true ? \"Successfully Voided on Bid\" : \"Possible error on Bid - Check Manually\" }}; {{ $json.Log }}"
+          },
+          "matchingColumns": ["id"]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [960, 200],
+      "id": "airtable-update-result",
+      "name": "Update Result",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "YOUR_AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "check-process-refund",
+              "leftValue": "={{ $json.fields['Process Refund'] }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1168, 200],
+      "id": "check-process-refund",
+      "name": "Process Refund?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "YOUR_STRIPE_REFUND_WORKFLOW_ID",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [1376, 100],
+      "id": "execute-stripe-refund",
+      "name": "Execute Workflow"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.base }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "={{ $('Set Base ID').item.json.transactions_table }}",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json['Transaction Record ID'] }}",
+            "Status": "Returned"
+          },
+          "matchingColumns": ["id"]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [1376, 300],
+      "id": "update-transaction-status",
+      "name": "Transaction Status to Returned",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "YOUR_AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "dataToSave": {
+          "values": [
+            {
+              "key": "location",
+              "value": "={{ $('Set Base ID').item.json.location }}"
+            },
+            {
+              "key": "invoice_number",
+              "value": "={{ $json['Invoice #'] }}"
+            },
+            {
+              "key": "lot_number",
+              "value": "={{ $json['Lot Number'] }}"
+            },
+            {
+              "key": "success",
+              "value": "={{ $('Edit Fields').item.json.success.toString() }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executionData",
+      "typeVersion": 1,
+      "position": [-496, -200],
+      "id": "execution-data-node",
+      "name": "Execution Data"
+    },
+    {
+      "parameters": {
+        "time": 2,
+        "unit": "seconds"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [544, 400],
+      "id": "wait-node",
+      "name": "Wait"
+    }
+  ],
+  "connections": {
+    "RabbitMQ Trigger": {
+      "main": [
+        [
+          {"node": "Execution Data", "type": "main", "index": 0},
+          {"node": "Set Base ID", "type": "main", "index": 0}
+        ]
+      ]
+    },
+    "Set Base ID": {
+      "main": [[{"node": "Airtable", "type": "main", "index": 0}]]
+    },
+    "Airtable": {
+      "main": [[{"node": "Update Progress", "type": "main", "index": 0}]]
+    },
+    "Update Progress": {
+      "main": [[{"node": "Already Voided", "type": "main", "index": 0}]]
+    },
+    "Already Voided": {
+      "main": [
+        [{"node": "Edit Fields1", "type": "main", "index": 0}],
+        [{"node": "Code", "type": "main", "index": 0}]
+      ]
+    },
+    "Code": {
+      "main": [[{"node": "browserless", "type": "main", "index": 0}]]
+    },
+    "browserless": {
+      "main": [
+        [{"node": "Edit Fields", "type": "main", "index": 0}],
+        [{"node": "Wait", "type": "main", "index": 0}]
+      ]
+    },
+    "Edit Fields": {
+      "main": [[{"node": "Update Result", "type": "main", "index": 0}]]
+    },
+    "Update Result": {
+      "main": [[{"node": "Process Refund?", "type": "main", "index": 0}]]
+    },
+    "Process Refund?": {
+      "main": [
+        [{"node": "Execute Workflow", "type": "main", "index": 0}],
+        [{"node": "Transaction Status to Returned", "type": "main", "index": 0}]
+      ]
+    },
+    "Wait": {
+      "main": [[{"node": "browserless", "type": "main", "index": 0}]]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Los_Angeles",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [
+    {"name": "rabbitmq"},
+    {"name": "returns"}
+  ]
+}

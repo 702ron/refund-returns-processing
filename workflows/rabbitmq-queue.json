@@ -1,0 +1,187 @@
+{
+  "name": "Void on Bid to RabbitMQ",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "YOUR_WEBHOOK_PATH",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-448, 0],
+      "id": "webhook-node-id",
+      "name": "Webhook",
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "mode": "exchange",
+        "exchange": "n8n_voidOnBid",
+        "options": {
+          "durable": true
+        }
+      },
+      "type": "n8n-nodes-base.rabbitmq",
+      "typeVersion": 1.1,
+      "position": [-224, 0],
+      "id": "rabbitmq-node-id",
+      "name": "RabbitMQ",
+      "credentials": {
+        "rabbitmq": {
+          "id": "YOUR_RABBITMQ_CREDENTIAL_ID",
+          "name": "RabbitMQ account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "dataToSave": {
+          "values": [
+            {
+              "key": "location",
+              "value": "={{ $('Webhook').item.json.query.location }}"
+            },
+            {
+              "key": "invoice_number",
+              "value": "={{ $('Webhook').item.json.query.invoiceNumber }}"
+            },
+            {
+              "key": "lot_number",
+              "value": "={{ $('Webhook').item.json.query.lotNumber }}"
+            },
+            {
+              "key": "success",
+              "value": "={{ $json.success.toString() }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executionData",
+      "typeVersion": 1,
+      "position": [624, 0],
+      "id": "execution-data-node-id",
+      "name": "Execution Data"
+    },
+    {
+      "parameters": {
+        "base": {
+          "__rl": true,
+          "value": "={{ $json.base.trim() }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "={{ $json.table.trim() }}",
+          "mode": "id"
+        },
+        "id": "={{ $('Webhook').item.json.query.recordId }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [208, 0],
+      "id": "airtable-get-node-id",
+      "name": "Airtable",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "YOUR_AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "base-assignment-id",
+              "name": "base",
+              "value": "={{ $('Webhook').item.json.query.location === \"location_a\" ? \"YOUR_BASE_ID_A\" : $('Webhook').item.json.query.location === \"location_b\" ? \"YOUR_BASE_ID_B\" : \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "table-assignment-id",
+              "name": "table",
+              "value": "={{ $('Webhook').item.json.query.location === \"location_a\" ? \"YOUR_TABLE_ID_A\" : $('Webhook').item.json.query.location === \"location_b\" ? \"YOUR_TABLE_ID_B\" : \"\" }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [0, 0],
+      "id": "edit-fields-node-id",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "={{ $('Edit Fields').item.json.base.trim() }}",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "={{ $('Edit Fields').item.json.table.trim() }}",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.id }}",
+            "Voided On Bid": "=Queued ({{ $now.format('M/d h:m:ss a') }}); {{ $json[\"Voided On Bid\"] || \"\" }}"
+          },
+          "matchingColumns": ["id"]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [432, 0],
+      "id": "airtable-update-node-id",
+      "name": "Update Airtable",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "YOUR_AIRTABLE_CREDENTIAL_ID",
+          "name": "Airtable account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{"node": "RabbitMQ", "type": "main", "index": 0}]]
+    },
+    "RabbitMQ": {
+      "main": [[{"node": "Edit Fields", "type": "main", "index": 0}]]
+    },
+    "Airtable": {
+      "main": [[{"node": "Update Airtable", "type": "main", "index": 0}]]
+    },
+    "Edit Fields": {
+      "main": [[{"node": "Airtable", "type": "main", "index": 0}]]
+    },
+    "Update Airtable": {
+      "main": [[{"node": "Execution Data", "type": "main", "index": 0}]]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Los_Angeles",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [
+    {
+      "name": "rabbitmq"
+    }
+  ]
+}
